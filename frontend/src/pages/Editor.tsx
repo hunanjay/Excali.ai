@@ -12,6 +12,7 @@ import { useEditorAutoHide } from "./editor/useEditorAutoHide";
 import { useEditorIdentity } from "./editor/useEditorIdentity";
 import { EditorDialogs } from "./editor/EditorDialogs";
 import { EditorView } from "./editor/EditorView";
+import { AiAgentSidebar } from "../components/ai/AiAgentSidebar";
 import { useLibraryImportFromUrl } from "./editor/useLibraryImportFromUrl";
 import { useEditorSnapshotGuards } from "./editor/useEditorSnapshotGuards";
 import { useEditorSceneLoader } from "./editor/useEditorSceneLoader";
@@ -69,6 +70,7 @@ const ExcalidrawEditor: React.FC = () => {
   );
   const [gridStep, setGridStep] = usePreference("gridStep", DEFAULT_GRID_STEP);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isAiOpen, setIsAiOpen] = useState(false);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const shareButtonRef = useRef<HTMLButtonElement>(null);
   const [historyPreview, setHistoryPreview] =
@@ -77,7 +79,7 @@ const ExcalidrawEditor: React.FC = () => {
     drawingName,
     autoHideEnabled,
     isRenaming,
-    isShareOpen,
+    isShareOpen: isShareOpen || isAiOpen,
   });
   const me: UserIdentity = useEditorIdentity(user);
   const [isReady, setIsReady] = useState(false);
@@ -417,8 +419,16 @@ const ExcalidrawEditor: React.FC = () => {
         isShareOpen={isShareOpen}
         onCloseShare={() => setIsShareOpen(false)}
         onHistoryOpen={() => setIsHistoryOpen(true)}
+        isAiOpen={isAiOpen}
+        onToggleAi={() => setIsAiOpen((prev) => !prev)}
         onToggleAutoHide={handleToggleAutoHide}
         onToggleTheme={toggleTheme}
+      />
+      <AiAgentSidebar
+        isOpen={isAiOpen}
+        onClose={() => setIsAiOpen(false)}
+        excalidrawAPIRef={excalidrawAPI}
+        canEdit={canEdit}
       />
       <EditorDialogs
         drawingId={id}

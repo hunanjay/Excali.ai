@@ -32,6 +32,7 @@ import { registerImportExportRoutes } from "./routes/importExport";
 import { registerSystemRoutes } from "./routes/system";
 import { registerFileRoutes } from "./routes/files";
 import { registerStorageRoutes } from "./routes/storage";
+import { registerAiRoutes } from "./routes/ai";
 import { prisma, configureSqlite } from "./db/prisma";
 import {
   reclaimSqliteFreeSpace,
@@ -643,6 +644,7 @@ registerDashboardRoutes(app, {
   io,
 });
 registerFileRoutes(app, { prisma, requireAuth, optionalAuth, asyncHandler });
+registerAiRoutes(app, { requireAuth, asyncHandler });
 registerStorageRoutes(app, {
   prisma,
   requireAuth,

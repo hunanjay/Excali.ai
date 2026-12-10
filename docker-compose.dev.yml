@@ -1,0 +1,26 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: dependencies
+    container_name: excalidash-backend-dev
+    init: true
+    ports:
+      - "${BACKEND_PORT:-8001}:8000"
+    environment:
+      - NODE_ENV=development
+      - PORT=8000
+      - DATABASE_PROVIDER=sqlite
+      - DATABASE_URL=file:/app/prisma/dev.db
+      - AUTH_MODE=${AUTH_MODE:-local}
+      - JWT_SECRET=${JWT_SECRET:-dev-jwt-secret-change-in-production}
+      - CSRF_SECRET=${CSRF_SECRET:-dev-csrf-secret-change-in-production}
+      - FILE_UPLOAD_MAX_MB=${FILE_UPLOAD_MAX_MB:-100}
+      - TRUST_PROXY=false
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+      - ./VERSION:/VERSION:ro
+    command: sh -c "npx prisma generate && npm run dev"
+    restart: unless-stopped

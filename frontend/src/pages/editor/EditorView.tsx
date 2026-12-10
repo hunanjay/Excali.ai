@@ -11,6 +11,7 @@ import {
   History,
   Loader2,
   Share2,
+  Sparkles,
 } from "lucide-react";
 import clsx from "clsx";
 import { Toaster } from "sonner";
@@ -72,6 +73,8 @@ type EditorViewProps = {
   isShareOpen: boolean;
   onCloseShare: () => void;
   onHistoryOpen: () => void;
+  isAiOpen: boolean;
+  onToggleAi: () => void;
   onToggleAutoHide: () => void;
   onToggleTheme: () => void;
 };
@@ -173,6 +176,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
   isShareOpen,
   onCloseShare,
   onHistoryOpen,
+  isAiOpen,
+  onToggleAi,
   onToggleAutoHide,
   onToggleTheme,
 }) => (
@@ -243,6 +248,22 @@ export const EditorView: React.FC<EditorViewProps> = ({
           <span className="text-xs font-semibold px-2 py-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
             Read-only
           </span>
+        ) : null}
+        {canEdit && id ? (
+          <button
+            type="button"
+            onClick={onToggleAi}
+            className={clsx(
+              "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors border",
+              isAiOpen
+                ? "bg-indigo-600 text-white border-indigo-600"
+                : "bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60",
+            )}
+            title="AI Agent"
+          >
+            <Sparkles size={15} />
+            <span>AI Agent</span>
+          </button>
         ) : null}
         {canEdit && id ? (
           <button
