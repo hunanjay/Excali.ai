@@ -37,10 +37,13 @@ export type CanvasOp =
   | { type: "upsert_elements"; elements: AgentElementSpec[] }
   | { type: "delete_elements"; ids: string[] }
   | { type: "clear_canvas" }
-  | { type: "render_mermaid"; mermaidCode: string; mode: "replace" | "append" };
+  | { type: "render_mermaid"; mermaidCode: string; mode: "replace" | "append" }
+  | { type: "rename_drawing"; name: string };
 
 export type AgentStreamEvent =
   | { type: "status"; message: string }
+  | { type: "thinking_delta"; delta: string }
+  | { type: "text_delta"; delta: string }
   | { type: "tool_call"; id: string; name: string; summary: string }
   | { type: "tool_result"; id: string; name: string; ok: boolean; summary: string }
   | { type: "canvas_ops"; ops: CanvasOp[] }
@@ -105,6 +108,7 @@ export const streamAiAgentChat = async ({
   messages,
   canvasElements,
   selectedElementIds = [],
+  drawingName,
   onEvent,
   signal,
 }: {
@@ -112,6 +116,7 @@ export const streamAiAgentChat = async ({
   messages: Array<{ role: "user" | "assistant"; content: string }>;
   canvasElements: readonly unknown[];
   selectedElementIds?: readonly string[];
+  drawingName?: string;
   onEvent: (event: AgentStreamEvent) => void;
   signal?: AbortSignal;
 }): Promise<void> => {
@@ -126,6 +131,7 @@ export const streamAiAgentChat = async ({
       messages,
       canvasElements,
       selectedElementIds,
+      drawingName,
     }),
   });
 

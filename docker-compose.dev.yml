@@ -18,6 +18,9 @@ services:
       - CSRF_SECRET=${CSRF_SECRET:-dev-csrf-secret-change-in-production}
       - FILE_UPLOAD_MAX_MB=${FILE_UPLOAD_MAX_MB:-100}
       - TRUST_PROXY=false
+      # Optional OpenHarness companion gateways (e.g. http://host.docker.internal:4090)
+      - OH_MCP_URL=${OH_MCP_URL:-}
+      - OH_AGENTS_URL=${OH_AGENTS_URL:-}
     volumes:
       - ./backend:/app
       - /app/node_modules

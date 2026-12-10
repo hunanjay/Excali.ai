@@ -47,6 +47,7 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  thinking?: string;
   tools?: ToolTraceItem[];
   isError?: boolean;
 }
@@ -56,6 +57,8 @@ interface AiAgentSidebarProps {
   onClose: () => void;
   excalidrawAPIRef: React.RefObject<any>;
   canEdit: boolean;
+  drawingName: string;
+  onRenameDrawing: (name: string) => Promise<void>;
 }
 
 const QUICK_PROMPTS = [
@@ -69,6 +72,8 @@ export const AiAgentSidebar: React.FC<AiAgentSidebarProps> = ({
   onClose,
   excalidrawAPIRef,
   canEdit,
+  drawingName,
+  onRenameDrawing,
 }) => {
   const [config, setConfig] = useState<BrowserAiConfig>(() => loadAiConfig());
   const [draftConfig, setDraftConfig] = useState<BrowserAiConfig>(() =>
@@ -217,6 +222,16 @@ export const AiAgentSidebar: React.FC<AiAgentSidebarProps> = ({
     const handleEvent = async (event: AgentStreamEvent) => {
       if (event.type === "status") {
         setStatusText(event.message);
+      } else if (event.type === "thinking_delta") {
+        updateAssistant((m) => ({
+          ...m,
+          thinking: (m.thinking || "") + event.delta,
+        }));
+      } else if (event.type === "text_delta") {
+        updateAssistant((m) => ({
+          ...m,
+          content: m.content + event.delta,
+        }));
       } else if (event.type === "tool_call") {
         updateAssistant((m) => ({
           ...m,
@@ -245,7 +260,17 @@ export const AiAgentSidebar: React.FC<AiAgentSidebarProps> = ({
         }));
       } else if (event.type === "canvas_ops") {
         try {
-          await applyAgentCanvasOps(excalidrawAPIRef.current, event.ops);
+          const sceneOps = [];
+          for (const op of event.ops) {
+            if (op.type === "rename_drawing") {
+              await onRenameDrawing(op.name);
+            } else {
+              sceneOps.push(op);
+            }
+          }
+          if (sceneOps.length > 0) {
+            await applyAgentCanvasOps(excalidrawAPIRef.current, sceneOps);
+          }
         } catch (err) {
           const errMsg =
             err instanceof Error ? err.message : "应用画布变更失败";
@@ -289,6 +314,7 @@ export const AiAgentSidebar: React.FC<AiAgentSidebarProps> = ({
         messages: nextHistory,
         canvasElements: currentElements,
         selectedElementIds,
+        drawingName,
         signal: controller.signal,
         onEvent: (event) => {
           eventChain = eventChain.then(() => handleEvent(event));
@@ -593,6 +619,17 @@ export const AiAgentSidebar: React.FC<AiAgentSidebarProps> = ({
                 msg.role === "user" ? "items-end" : "items-start",
               )}
             >
+              {msg.thinking ? (
+                <details className="w-full text-[11px] rounded-lg bg-gray-50 dark:bg-neutral-800/50 border border-gray-200/80 dark:border-neutral-700/60 px-2.5 py-1.5 text-gray-500 dark:text-gray-400">
+                  <summary className="cursor-pointer select-none font-medium text-gray-600 dark:text-gray-300">
+                    思考过程（{msg.thinking.length} 字）
+                  </summary>
+                  <div className="mt-1.5 whitespace-pre-wrap break-words leading-relaxed">
+                    {msg.thinking}
+                  </div>
+                </details>
+              ) : null}
+
               {msg.tools && msg.tools.length > 0 ? (
                 <div className="w-full space-y-1">
                   {msg.tools.map((tool) => (

@@ -32,6 +32,7 @@ const aiChatRequestSchema = z.object({
     .max(40),
   canvasElements: z.array(z.unknown()).max(2000).optional().default([]),
   selectedElementIds: z.array(z.string()).max(500).optional().default([]),
+  drawingName: z.string().max(120).optional(),
 });
 
 const aiTestRequestSchema = z.object({
@@ -211,6 +212,7 @@ export const registerAiRoutes = (
           history: parsed.data.messages,
           canvasElements: parsed.data.canvasElements,
           selectedElementIds: parsed.data.selectedElementIds,
+          drawingName: parsed.data.drawingName,
           requestSnapshot,
           emit: sendEvent,
           signal: controller.signal,

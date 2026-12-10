@@ -372,6 +372,25 @@ const ExcalidrawEditor: React.FC = () => {
     setNewName,
   });
 
+  const handleAgentRenameDrawing = useCallback(
+    async (nextName: string) => {
+      if (!canEdit || !id || historyRestorePendingRef.current) return;
+      const trimmed = nextName.trim();
+      if (!trimmed || trimmed === drawingName) return;
+      const previousName = drawingName;
+      setDrawingName(trimmed);
+      setNewName(trimmed);
+      try {
+        await api.updateDrawing(id, { name: trimmed });
+      } catch (err) {
+        console.error("Failed to rename drawing from AI Agent", err);
+        setDrawingName(previousName);
+        setNewName(previousName);
+      }
+    },
+    [canEdit, drawingName, historyRestorePendingRef, id],
+  );
+
   return (
     <>
       <EditorView
@@ -429,6 +448,8 @@ const ExcalidrawEditor: React.FC = () => {
         onClose={() => setIsAiOpen(false)}
         excalidrawAPIRef={excalidrawAPI}
         canEdit={canEdit}
+        drawingName={drawingName}
+        onRenameDrawing={handleAgentRenameDrawing}
       />
       <EditorDialogs
         drawingId={id}
