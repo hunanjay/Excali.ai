@@ -10,6 +10,7 @@ import {
 import type { OnUserFollowedPayload } from "@excalidraw/excalidraw/types";
 import { toast } from "sonner";
 import type { UserIdentity } from "../../utils/identity";
+import { normalizeExcalidrawCompatibilityElements } from "../../utils/excalidrawCompatibility";
 import {
   filesNeedRehydration,
   rehydrateFilesFromUrls,
@@ -550,7 +551,7 @@ export const useEditorCollaboration = ({
             ).map((el: any) => [el.id, el]),
           )
         : null;
-      for (const el of elements) {
+      for (const el of normalizeExcalidrawCompatibilityElements(elements)) {
         const id = el?.id;
         if (typeof id !== "string" || id.length === 0) continue;
         const live = liveById?.get(id);

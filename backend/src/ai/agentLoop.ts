@@ -155,6 +155,10 @@ const normalizeIncomingCanvasElements = (
     if (typeof el.id !== "string" || typeof el.type !== "string") continue;
     if (el.type === "text" && typeof el.containerId === "string") continue;
 
+    // The stable frontend does not implement sticky-note hit testing. Treat a
+    // newer CLI note as an ordinary rectangle for AI summaries and edits; its
+    // separately-bound text is still recovered below through containerId.
+    const normalizedType = el.type === "stickynote" ? "rectangle" : el.type;
     const validTypes = new Set([
       "rectangle",
       "ellipse",
@@ -164,11 +168,11 @@ const normalizeIncomingCanvasElements = (
       "line",
       "frame",
     ]);
-    if (!validTypes.has(el.type)) continue;
+    if (!validTypes.has(normalizedType)) continue;
 
     const spec: AgentElementSpec = {
       id: el.id,
-      type: el.type as AgentElementSpec["type"],
+      type: normalizedType as AgentElementSpec["type"],
       x: typeof el.x === "number" ? Math.round(el.x) : 0,
       y: typeof el.y === "number" ? Math.round(el.y) : 0,
       width: typeof el.width === "number" ? Math.round(el.width) : undefined,

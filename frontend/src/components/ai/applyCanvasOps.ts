@@ -4,6 +4,7 @@ import {
   exportToBlob,
 } from "@excalidraw/excalidraw";
 import type { AgentElementSpec, CanvasOp } from "../../api/ai";
+import { normalizeExcalidrawCompatibilityElements } from "../../utils/excalidrawCompatibility";
 
 const BINDING_GAP = 6;
 
@@ -549,7 +550,9 @@ export const applyAgentCanvasOps = async (
         excalidrawAPI.addFiles(Object.values(op.files));
       }
       let incoming = Array.isArray(op.elements)
-        ? (op.elements as any[]).filter((el) => el && !el.isDeleted)
+        ? normalizeExcalidrawCompatibilityElements(
+            (op.elements as any[]).filter((el) => el && !el.isDeleted),
+          )
         : [];
       const activeCount = currentElements.filter((el) => !el.isDeleted).length;
       if (op.mode === "replace" || activeCount === 0) {

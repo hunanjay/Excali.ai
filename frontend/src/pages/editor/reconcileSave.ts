@@ -1,5 +1,6 @@
 import type { MutableRefObject } from "react";
 import * as api from "../../api";
+import { normalizeExcalidrawCompatibilityElements } from "../../utils/excalidrawCompatibility";
 import { reconcileElements } from "../../utils/sync";
 import {
   filesNeedRehydration,
@@ -45,7 +46,9 @@ export const reloadAndReconcile = async (
   const editor = refs.excalidrawAPI.current;
   const liveElements =
     editor?.getSceneElementsIncludingDeleted?.() ?? refs.latestElements.current;
-  const remoteElements = Array.isArray(remote.elements) ? remote.elements : [];
+  const remoteElements = Array.isArray(remote.elements)
+    ? normalizeExcalidrawCompatibilityElements(remote.elements)
+    : [];
   const mergedElements = reconcileElements(
     reconcileElements(localElements, liveElements),
     remoteElements,

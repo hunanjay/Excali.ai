@@ -8,6 +8,7 @@ import {
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
 import { toast } from "sonner";
+import { normalizeExcalidrawCompatibilityElements } from "../../utils/excalidrawCompatibility";
 import {
   createDroppedId,
   type DroppedImageData,
@@ -111,10 +112,14 @@ const sceneItem = (
   scene: Extract<ReturnType<typeof validateDroppedScene>, { type: "scene" }>,
   destination: URL,
 ): DroppedItem | null => {
-  const elements = restoreElements(scene.elements, null, {
-    repairBindings: true,
-    refreshDimensions: false,
-  }).filter((element) => !element.isDeleted);
+  const elements = restoreElements(
+    normalizeExcalidrawCompatibilityElements(scene.elements),
+    null,
+    {
+      repairBindings: true,
+      refreshDimensions: false,
+    },
+  ).filter((element) => !element.isDeleted);
   if (elements.length === 0) return null;
   const bounds = getCommonBounds(elements);
   const width = bounds[2] - bounds[0];

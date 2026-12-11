@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import * as api from "../../api";
 import { dropInvalidOrderKeys } from "../../utils/orderKeys";
 import { loadDrawing } from "../../utils/drawingPrefetch";
+import { normalizeExcalidrawCompatibilityElements } from "../../utils/excalidrawCompatibility";
 import { rehydrateFilesProgressive } from "../../utils/rehydrateFiles";
 import {
   getElementOrder,
@@ -168,7 +169,9 @@ export const useEditorSceneLoader = ({
         // A malformed order key makes Excalidraw's restore throw and the
         // editor never finishes loading.
         const elements = normalizeImageElementStatus(
-          dropInvalidOrderKeys(rawElements),
+          normalizeExcalidrawCompatibilityElements(
+            dropInvalidOrderKeys(rawElements),
+          ),
           files,
         );
         const hasPreview =

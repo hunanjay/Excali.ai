@@ -3,6 +3,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type { DrawingSnapshotFull } from "../../api";
 import { getHistoryPreviewAppState } from "./historyPreview";
+import { normalizeExcalidrawCompatibilityElements } from "../../utils/excalidrawCompatibility";
 import { validateEmbeddableUrl } from "./shared";
 
 export const HistoryPreviewCanvas = ({
@@ -25,7 +26,9 @@ export const HistoryPreviewCanvas = ({
       key={snapshot.id}
       initialData={{
         elements: Array.isArray(snapshot.elements)
-          ? (snapshot.elements as ExcalidrawElement[])
+          ? (normalizeExcalidrawCompatibilityElements(
+              snapshot.elements as ExcalidrawElement[],
+            ) as ExcalidrawElement[])
           : [],
         appState: getHistoryPreviewAppState(snapshot.appState),
         files: (snapshot.files || {}) as BinaryFiles,
