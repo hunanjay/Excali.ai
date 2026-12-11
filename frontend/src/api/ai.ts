@@ -170,6 +170,11 @@ export const submitAiSnapshot = async (
   });
 };
 
+export interface AiImageAttachment {
+  dataUrl: string;
+  name?: string;
+}
+
 export const streamAiAgentChat = async ({
   config,
   messages,
@@ -177,6 +182,7 @@ export const streamAiAgentChat = async ({
   selectedElementIds = [],
   drawingName,
   sessionId,
+  attachments = [],
   onEvent,
   signal,
 }: {
@@ -186,6 +192,7 @@ export const streamAiAgentChat = async ({
   selectedElementIds?: readonly string[];
   drawingName?: string;
   sessionId?: string;
+  attachments?: readonly AiImageAttachment[];
   onEvent: (event: AgentStreamEvent) => void;
   signal?: AbortSignal;
 }): Promise<void> => {
@@ -202,6 +209,7 @@ export const streamAiAgentChat = async ({
       selectedElementIds,
       drawingName,
       sessionId,
+      attachments,
     }),
   });
 

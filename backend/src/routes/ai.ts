@@ -36,6 +36,22 @@ const aiChatRequestSchema = z.object({
   selectedElementIds: z.array(z.string()).max(500).optional().default([]),
   drawingName: z.string().max(120).optional(),
   sessionId: z.string().max(80).optional(),
+  attachments: z
+    .array(
+      z.object({
+        dataUrl: z
+          .string()
+          .max(4_500_000)
+          .refine(
+            (v) => /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(v),
+            "Invalid image attachment dataUrl",
+          ),
+        name: z.string().max(200).optional(),
+      }),
+    )
+    .max(3)
+    .optional()
+    .default([]),
 });
 
 const aiTestRequestSchema = z.object({
@@ -227,6 +243,7 @@ export const registerAiRoutes = (
           selectedElementIds: parsed.data.selectedElementIds,
           drawingName: parsed.data.drawingName,
           sessionId: parsed.data.sessionId,
+          attachments: parsed.data.attachments,
           requestSnapshot,
           emit: sendEvent,
           signal: controller.signal,

@@ -425,6 +425,24 @@ const getSceneMinY = (elements: readonly any[]): number => {
   return Number.isFinite(minY) ? minY : 0;
 };
 
+const bumpVersion = (el: any, minPreviousVersion = 0) => ({
+  ...el,
+  version: Math.max(
+    typeof el.version === "number" ? el.version : 0,
+    minPreviousVersion,
+  ) + 1,
+  versionNonce: Math.floor(Math.random() * 2_000_000_000),
+  updated: Date.now(),
+});
+
+const markDeleted = (el: any) =>
+  el.isDeleted
+    ? el
+    : bumpVersion({
+        ...el,
+        isDeleted: true,
+      });
+
 export const applyAgentCanvasOps = async (
   excalidrawAPI: any,
   ops: readonly CanvasOp[],
@@ -434,11 +452,13 @@ export const applyAgentCanvasOps = async (
   }
 
   let currentElements: any[] = [
-    ...((excalidrawAPI.getSceneElements?.() as readonly any[]) || []).filter(
-      (el) => el && !el.isDeleted,
-    ),
+    ...((
+      (excalidrawAPI.getSceneElementsIncludingDeleted?.() ??
+        excalidrawAPI.getSceneElements?.()) as readonly any[]
+    ) || []).filter(Boolean),
   ];
-  const wasInitiallyEmpty = currentElements.length === 0;
+  const wasInitiallyEmpty =
+    currentElements.filter((el) => !el.isDeleted).length === 0;
   let shouldFit = wasInitiallyEmpty;
   let appliedCount = 0;
   const explicitArrowSpecs = new Map<
@@ -449,22 +469,25 @@ export const applyAgentCanvasOps = async (
 
   for (const op of ops) {
     if (op.type === "clear_canvas") {
-      currentElements = [];
+      currentElements = currentElements.map(markDeleted);
       shouldFit = true;
       appliedCount++;
     } else if (op.type === "delete_elements") {
       const idSet = new Set(op.ids);
-      currentElements = currentElements
-        .filter((el) => !idSet.has(el.id) && !idSet.has(el.containerId))
-        .map((el) => {
-          if (!Array.isArray(el.boundElements)) return el;
+      currentElements = currentElements.map((el) => {
+        if (idSet.has(el.id) || (el.containerId && idSet.has(el.containerId))) {
+          return markDeleted(el);
+        }
+        if (Array.isArray(el.boundElements)) {
           const filtered = el.boundElements.filter(
             (b: any) => !idSet.has(b.id),
           );
-          return filtered.length === el.boundElements.length
-            ? el
-            : { ...el, boundElements: filtered };
-        });
+          if (filtered.length !== el.boundElements.length) {
+            return bumpVersion({ ...el, boundElements: filtered });
+          }
+        }
+        return el;
+      });
       appliedCount += op.ids.length;
     } else if (op.type === "upsert_elements") {
       if (op.elements.length === 0) continue;
@@ -483,14 +506,32 @@ export const applyAgentCanvasOps = async (
         }
       }
 
-      // Remove existing elements being replaced (and their old bound text)
-      const kept = currentElements.filter(
-        (el) => !incomingIds.has(el.id) && !incomingIds.has(el.containerId),
-      );
+      const prevVersionById = new Map<string, number>();
+      for (const el of currentElements) {
+        if (typeof el.id === "string" && typeof el.version === "number") {
+          prevVersionById.set(el.id, el.version);
+        }
+      }
+
+      // Soft-delete old bound text of replaced containers; keep non-replaced elements
+      const kept: any[] = [];
+      for (const el of currentElements) {
+        if (incomingIds.has(el.id)) continue;
+        if (el.containerId && incomingIds.has(el.containerId)) {
+          kept.push(markDeleted(el));
+          continue;
+        }
+        kept.push(el);
+      }
+
       const skeletons = op.elements.map(toExcalidrawSkeleton);
       const converted = convertToExcalidrawElements(skeletons as any, {
         regenerateIds: false,
+      }).map((el: any) => {
+        const prevVer = prevVersionById.get(el.id);
+        return prevVer !== undefined ? bumpVersion(el, prevVer) : el;
       });
+
       const backElements = converted.filter(
         (el: any) => backIds.has(el.id) || backIds.has(el.containerId),
       );
@@ -510,8 +551,10 @@ export const applyAgentCanvasOps = async (
       let incoming = Array.isArray(op.elements)
         ? (op.elements as any[]).filter((el) => el && !el.isDeleted)
         : [];
-      if (op.mode === "replace" || currentElements.length === 0) {
-        currentElements = incoming;
+      const activeCount = currentElements.filter((el) => !el.isDeleted).length;
+      if (op.mode === "replace" || activeCount === 0) {
+        const tombstones = currentElements.map(markDeleted);
+        currentElements = [...tombstones, ...incoming];
         shouldFit = true;
       } else {
         const offsetX = getSceneMaxX(currentElements) + 120;
@@ -540,8 +583,10 @@ export const applyAgentCanvasOps = async (
         excalidrawAPI.addFiles(Object.values(files));
       }
       let converted = convertToExcalidrawElements(mermaidSkeletons as any);
-      if (op.mode === "replace" || currentElements.length === 0) {
-        currentElements = converted;
+      const activeCount = currentElements.filter((el) => !el.isDeleted).length;
+      if (op.mode === "replace" || activeCount === 0) {
+        const tombstones = currentElements.map(markDeleted);
+        currentElements = [...tombstones, ...converted];
         shouldFit = true;
       } else {
         const offsetX = getSceneMaxX(currentElements) + 120;
@@ -571,10 +616,11 @@ export const applyAgentCanvasOps = async (
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
   });
 
-  if (shouldFit && currentElements.length > 0) {
+  const visibleElements = currentElements.filter((el) => !el.isDeleted);
+  if (shouldFit && visibleElements.length > 0) {
     setTimeout(() => {
       try {
-        excalidrawAPI.scrollToContent(currentElements, {
+        excalidrawAPI.scrollToContent(visibleElements, {
           fitToContent: true,
           animate: true,
         });

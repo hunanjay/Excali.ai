@@ -25,6 +25,10 @@ import {
   runExcalidrawRenderPng,
   type OfficialDiagramSpec,
 } from "./excalidrawCli";
+import {
+  extractDiagramStructureFromImages,
+  type ImageAttachment,
+} from "./imageToDiagram";
 
 export interface AiRequestConfig {
   baseUrl: string;
@@ -558,6 +562,7 @@ export const runAiAgentLoop = async ({
   selectedElementIds = [],
   drawingName,
   sessionId: incomingSessionId,
+  attachments = [],
   requestSnapshot,
   emit,
   signal,
@@ -568,6 +573,7 @@ export const runAiAgentLoop = async ({
   selectedElementIds?: readonly string[];
   drawingName?: string;
   sessionId?: string;
+  attachments?: readonly ImageAttachment[];
   requestSnapshot?: (requestId: string) => Promise<string | null>;
   emit: (event: AgentStreamEvent) => void;
   signal?: AbortSignal;
@@ -1398,10 +1404,57 @@ export const runAiAgentLoop = async ({
     });
   }
 
+  let taskText = lastUserMsg?.content || "";
+
+  // If the user attached diagram image(s), extract their structure with the vision model first.
+  if (attachments.length > 0) {
+    const toolId = `vision-${crypto.randomBytes(6).toString("hex")}`;
+    emit({
+      type: "status",
+      message: "正在用视觉模型解析图片中的架构与元素...",
+    });
+    emit({
+      type: "tool_call",
+      id: toolId,
+      name: "parse_diagram_image",
+      summary: `解析 ${attachments.length} 张架构图图片`,
+    });
+
+    const visionRes = await extractDiagramStructureFromImages(
+      config,
+      attachments,
+      taskText,
+      signal,
+    );
+
+    if (!visionRes.ok || !visionRes.extraction) {
+      emit({
+        type: "tool_result",
+        id: toolId,
+        name: "parse_diagram_image",
+        ok: false,
+        summary: "图片解析失败",
+      });
+      emit({ type: "error", message: visionRes.error || "图片解析失败" });
+      emit({ type: "done" });
+      return;
+    }
+
+    emit({
+      type: "tool_result",
+      id: toolId,
+      name: "parse_diagram_image",
+      ok: true,
+      summary: "已识别图片中的分层、节点与连线结构",
+    });
+
+    taskText = `${taskText}\n\n[Extracted Diagram Structure From User Image]\n${visionRes.extraction}\n\n[Instruction]\nRecreate this diagram faithfully as editable Excalidraw elements on the canvas using \`rename_drawing\` + \`create_diagram\` (for architecture/flowcharts/pipelines) or \`render_mermaid\` (for sequence/ER/class/state/mindmap). Preserve all labels, groups, and connections from the extracted structure.`;
+  }
+
   let streamedAnyText = false;
 
   const result = await run({
-    task: lastUserMsg?.content || "",
+    task: taskText,
     provider,
     tools,
     policy: new RulePolicy({ defaultVerdict: "allow" }),

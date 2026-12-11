@@ -11,12 +11,14 @@ import {
 import clsx from "clsx";
 import {
   AI_PROVIDER_PRESETS,
+  type AiPresetId,
   type BrowserAiConfig,
 } from "./aiConfigStorage";
 
 interface AiSettingsSheetProps {
   draftConfig: BrowserAiConfig;
   onChange: (next: BrowserAiConfig) => void;
+  onSelectPreset: (presetId: AiPresetId) => void;
   onSave: () => void;
   onClear: () => void;
   onTest: () => void;
@@ -28,6 +30,7 @@ interface AiSettingsSheetProps {
 export const AiSettingsSheet: React.FC<AiSettingsSheetProps> = ({
   draftConfig,
   onChange,
+  onSelectPreset,
   onSave,
   onClear,
   onTest,
@@ -68,25 +71,17 @@ export const AiSettingsSheet: React.FC<AiSettingsSheetProps> = ({
         </span>
       </div>
 
-      {/* Quick Presets */}
+      {/* Quick Presets (each stores its own independent API Key & settings) */}
       <div className="space-y-1.5">
-        <span className="ui-field-label block">快速填充预设</span>
+        <span className="ui-field-label block">预设配置（独立保存各自 API Key）</span>
         <div className="grid grid-cols-2 gap-1.5">
           {AI_PROVIDER_PRESETS.map((preset) => {
-            const isSelected =
-              draftConfig.baseUrl.trim() === preset.baseUrl &&
-              draftConfig.model.trim() === preset.model;
+            const isSelected = draftConfig.presetId === preset.id;
             return (
               <button
-                key={preset.label}
+                key={preset.id}
                 type="button"
-                onClick={() =>
-                  onChange({
-                    ...draftConfig,
-                    baseUrl: preset.baseUrl,
-                    model: preset.model,
-                  })
-                }
+                onClick={() => onSelectPreset(preset.id)}
                 className={clsx(
                   "flex items-center justify-between px-2.5 py-2 rounded-xl border-2 text-xs font-semibold transition-all",
                   isSelected
