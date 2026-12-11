@@ -21,6 +21,10 @@ services:
       # Recommended to set explicitly for portability and multi-instance setups.
       - JWT_SECRET=${JWT_SECRET}
       - CSRF_SECRET=${CSRF_SECRET}
+      - EXCALIDRAW_BROWSER_PATH=/usr/bin/chromium-browser
+      - OPENHARNESS_DB_PATH=/app/.openharness/sessions.db
+      - OH_MCP_URL=${OH_MCP_URL:-}
+      - OH_AGENTS_URL=${OH_AGENTS_URL:-}
       # # Local OIDC settings for dev compose.
       # - OIDC_PROVIDER_NAME=Keycloak
       # # Browser-facing issuer URL.
@@ -36,6 +40,7 @@ services:
       # - OIDC_ADMIN_GROUPS=admins
     volumes:
       - backend-data:/app/prisma
+      - openharness-data:/app/.openharness
     networks:
       - excalidash-network
     restart: unless-stopped
@@ -89,3 +94,4 @@ networks:
 
 volumes:
   backend-data:
+  openharness-data:

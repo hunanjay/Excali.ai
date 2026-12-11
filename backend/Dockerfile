@@ -64,11 +64,16 @@ ENV APP_BUILD_LABEL=${APP_BUILD_LABEL}
 RUN rm -rf /usr/local/lib/node_modules/npm /opt/yarn-* && \
     rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
-# Install runtime packages and create non-root user
+# Install runtime packages (including Chromium for @excalidraw/cli) and create non-root user
 RUN apk upgrade --no-cache && \
-    apk add --no-cache openssl su-exec && \
+    apk add --no-cache openssl su-exec chromium nss freetype harfbuzz ca-certificates ttf-freefont && \
     addgroup -g 1001 -S nodejs && \
     adduser -S nodejs -u 1001
+
+ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
+ENV EXCALIDRAW_BROWSER_PATH=/usr/bin/chromium-browser
+ENV CHROME_PATH=/usr/bin/chromium-browser
+ENV OPENHARNESS_DB_PATH=/app/.openharness/sessions.db
 
 WORKDIR /app
 
@@ -91,9 +96,11 @@ COPY --from=builder /app/prisma_clients ./prisma_clients
 
 # Prepare runtime-writable paths before dropping privileges. Named volumes
 # inherit this ownership on first use; bind mounts must be writable by UID 1001.
-RUN mkdir -p /app/uploads /app/prisma /app/dist/generated && \
+RUN mkdir -p /app/uploads /app/prisma /app/dist/generated /app/.openharness /app/scripts && \
     chown nodejs:nodejs /app/dist && \
-    chown -R nodejs:nodejs /app/uploads /app/prisma /app/dist/generated
+    chown -R nodejs:nodejs /app/uploads /app/prisma /app/dist/generated /app/.openharness /app/scripts
+
+COPY --chown=nodejs:nodejs --chmod=0444 backend/scripts/start-openharness-web.mjs ./scripts/start-openharness-web.mjs
 
 # Do not inherit host filesystem modes for the executable entrypoint.
 COPY --chown=nodejs:nodejs --chmod=0555 backend/docker-entrypoint.sh ./
