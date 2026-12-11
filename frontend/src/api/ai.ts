@@ -109,6 +109,7 @@ export const streamAiAgentChat = async ({
   canvasElements,
   selectedElementIds = [],
   drawingName,
+  sessionId,
   onEvent,
   signal,
 }: {
@@ -117,6 +118,7 @@ export const streamAiAgentChat = async ({
   canvasElements: readonly unknown[];
   selectedElementIds?: readonly string[];
   drawingName?: string;
+  sessionId?: string;
   onEvent: (event: AgentStreamEvent) => void;
   signal?: AbortSignal;
 }): Promise<void> => {
@@ -132,6 +134,7 @@ export const streamAiAgentChat = async ({
       canvasElements,
       selectedElementIds,
       drawingName,
+      sessionId,
     }),
   });
 

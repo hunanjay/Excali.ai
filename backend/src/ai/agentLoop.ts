@@ -1,10 +1,13 @@
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import {
   AgentGatewayClient,
   EventBus,
   McpGatewayClient,
   OpenAICompatibleProvider,
   RulePolicy,
+  SqliteSessionPersistence,
   ToolRegistry,
   run,
   type HarnessEvent,
@@ -264,29 +267,42 @@ export const testOpenAiConnection = async (
   return { ok: true, model: config.model, reply };
 };
 
-const createInMemorySessionStore = (
+let sharedSessionPersistence: SqliteSessionPersistence | null = null;
+
+const getSharedSessionPersistence = (): SqliteSessionPersistence => {
+  if (sharedSessionPersistence) return sharedSessionPersistence;
+  const dbPath =
+    process.env.OPENHARNESS_DB_PATH?.trim() ||
+    path.resolve(__dirname, "../../.openharness/sessions.db");
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  sharedSessionPersistence = new SqliteSessionPersistence(dbPath);
+  return sharedSessionPersistence;
+};
+
+const createSharedSessionStore = (
   priorHistory: readonly ChatHistoryMessage[],
   sessionId: string,
+  title?: string,
 ): SessionStoreHandle => {
-  let storedMessages: readonly Message[] = priorHistory.map((m) => ({
-    role: m.role,
-    content: [{ type: "text", text: m.content }],
-  }));
+  const persistence = getSharedSessionPersistence();
+  const baseHandle = persistence.forSession(sessionId);
+
+  // Seed prior history only if this session has not been persisted yet.
+  if (priorHistory.length > 0 && !baseHandle.load()) {
+    const seededMessages: Message[] = priorHistory.map((m) => ({
+      role: m.role,
+      content: [{ type: "text", text: m.content }],
+    }));
+    baseHandle.save(sessionId, seededMessages, title || undefined);
+  }
 
   return {
-    load: () =>
-      storedMessages.length > 0
-        ? {
-            sessionId,
-            messages: storedMessages,
-            updatedAt: Date.now(),
-          }
-        : undefined,
-    save: (_id, messages) => {
-      storedMessages = messages;
+    load: () => baseHandle.load(),
+    save: (id, messages, derivedTitle) => {
+      baseHandle.save(id, messages, title || derivedTitle);
     },
-    appendEvent: () => {
-      // Ephemeral per-request session; no server-side persistence.
+    appendEvent: (event) => {
+      baseHandle.appendEvent(event);
     },
   };
 };
@@ -354,6 +370,7 @@ export const runAiAgentLoop = async ({
   canvasElements,
   selectedElementIds = [],
   drawingName,
+  sessionId: incomingSessionId,
   requestSnapshot,
   emit,
   signal,
@@ -363,6 +380,7 @@ export const runAiAgentLoop = async ({
   canvasElements: readonly unknown[];
   selectedElementIds?: readonly string[];
   drawingName?: string;
+  sessionId?: string;
   requestSnapshot?: (requestId: string) => Promise<string | null>;
   emit: (event: AgentStreamEvent) => void;
   signal?: AbortSignal;
@@ -922,8 +940,17 @@ export const runAiAgentLoop = async ({
 
   const lastUserMsg = history[history.length - 1];
   const priorHistory = history.slice(0, -1);
-  const sessionId = `ephemeral-${crypto.randomBytes(6).toString("hex")}`;
-  const sessionStore = createInMemorySessionStore(priorHistory, sessionId);
+  const safeIncomingSessionId = incomingSessionId
+    ?.trim()
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 64);
+  const sessionId =
+    safeIncomingSessionId || `excali-${crypto.randomBytes(6).toString("hex")}`;
+  const sessionStore = createSharedSessionStore(
+    priorHistory,
+    sessionId,
+    currentDrawingName || undefined,
+  );
 
   const sections: SystemPromptSection[] = [...DIAGRAM_SKILL_SECTIONS];
   if (currentDrawingName) {

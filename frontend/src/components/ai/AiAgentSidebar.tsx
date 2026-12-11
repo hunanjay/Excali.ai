@@ -85,6 +85,9 @@ export const AiAgentSidebar: React.FC<AiAgentSidebarProps> = ({
   const [showApiKey, setShowApiKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sessionId, setSessionId] = useState(
+    () => `excali-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
   const [input, setInput] = useState("");
   const [isRunning, setIsRunning] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
@@ -315,6 +318,7 @@ export const AiAgentSidebar: React.FC<AiAgentSidebarProps> = ({
         canvasElements: currentElements,
         selectedElementIds,
         drawingName,
+        sessionId,
         signal: controller.signal,
         onEvent: (event) => {
           eventChain = eventChain.then(() => handleEvent(event));
@@ -386,7 +390,12 @@ export const AiAgentSidebar: React.FC<AiAgentSidebarProps> = ({
           {messages.length > 0 ? (
             <button
               type="button"
-              onClick={() => setMessages([])}
+              onClick={() => {
+                setMessages([]);
+                setSessionId(
+                  `excali-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+                );
+              }}
               disabled={isRunning}
               className="p-1.5 rounded-lg text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 hover:bg-gray-100 dark:hover:bg-neutral-800 disabled:opacity-40 transition-colors"
               title="清空对话"

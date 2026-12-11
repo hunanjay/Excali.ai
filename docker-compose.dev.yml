@@ -18,6 +18,8 @@ services:
       - CSRF_SECRET=${CSRF_SECRET:-dev-csrf-secret-change-in-production}
       - FILE_UPLOAD_MAX_MB=${FILE_UPLOAD_MAX_MB:-100}
       - TRUST_PROXY=false
+      # Shared OpenHarness SQLite traces/sessions (API keys are never persisted)
+      - OPENHARNESS_DB_PATH=/app/.openharness/sessions.db
       # Optional OpenHarness companion gateways (e.g. http://host.docker.internal:4090)
       - OH_MCP_URL=${OH_MCP_URL:-}
       - OH_AGENTS_URL=${OH_AGENTS_URL:-}
@@ -26,4 +28,25 @@ services:
       - /app/node_modules
       - ./VERSION:/VERSION:ro
     command: sh -c "npx prisma generate && npm run dev"
+    restart: unless-stopped
+
+  openharness:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: dependencies
+    container_name: excalidash-openharness-dev
+    init: true
+    ports:
+      - "${OPENHARNESS_PORT:-3090}:3090"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3090
+      - OPENHARNESS_DB_PATH=/app/.openharness/sessions.db
+      - MCP_GATEWAY_URL=${OH_MCP_URL:-http://host.docker.internal:4090}
+      - AGENT_GATEWAY_URL=${OH_AGENTS_URL:-http://host.docker.internal:4091}
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    command: node scripts/start-openharness-web.mjs
     restart: unless-stopped
