@@ -5,7 +5,11 @@ WORKDIR /app
 
 # Native build dependencies for modules such as better-sqlite3. OpenSSL lets
 # Prisma select the correct engine while generating its clients.
-RUN apk add --no-cache python3 make g++ openssl
+# Chromium powers @excalidraw/cli for local diagram layout, Mermaid conversion, and scene checks.
+RUN apk add --no-cache python3 make g++ openssl chromium nss freetype harfbuzz ca-certificates ttf-freefont
+ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
+ENV EXCALIDRAW_BROWSER_PATH=/usr/bin/chromium-browser
+ENV CHROME_PATH=/usr/bin/chromium-browser
 
 COPY backend/package*.json ./
 RUN npm ci && npm cache clean --force

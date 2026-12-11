@@ -121,9 +121,52 @@ const getCenter = (el: any): [number, number] => {
   return [(typeof el.x === "number" ? el.x : 0) + w / 2, (typeof el.y === "number" ? el.y : 0) + h / 2];
 };
 
+const segmentHitsBox = (
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  box: any,
+  tol = 4,
+): boolean => {
+  const minX = (box.x || 0) + tol;
+  const maxX = (box.x || 0) + (box.width || 0) - tol;
+  const minY = (box.y || 0) + tol;
+  const maxY = (box.y || 0) + (box.height || 0) - tol;
+  if (minX >= maxX || minY >= maxY) return false;
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  const checks: Array<[number, number]> = [
+    [-dx, x1 - minX],
+    [dx, maxX - x1],
+    [-dy, y1 - minY],
+    [dy, maxY - y1],
+  ];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 < t1;
+};
+
 /**
  * Reconciles two-way arrow bindings (arrow.startBinding / arrow.endBinding and
  * target.boundElements) and snaps bound arrows cleanly to shape boundaries.
+ * Also automatically inserts an orthogonal detour when a 2-point bound arrow
+ * would otherwise cut straight through a third-party obstacle shape.
  */
 const reconcileArrowBindings = (
   elements: any[],
@@ -194,47 +237,166 @@ const reconcileArrowBindings = (
 
     if (!shouldResnap) continue;
 
+    let finalPoints: Array<[number, number]>;
     let sx: number;
     let sy: number;
-    let ex: number;
-    let ey: number;
+    let midX: number;
+    let midY: number;
 
-    if (startEl && endEl) {
-      const [scx, scy] = getCenter(startEl);
-      const [ecx, ecy] = getCenter(endEl);
-      [sx, sy] = getEdgePointToward(startEl, ecx, ecy, BINDING_GAP);
-      [ex, ey] = getEdgePointToward(endEl, scx, scy, BINDING_GAP);
-    } else if (startEl) {
-      const pts = Array.isArray(el.points) && el.points.length >= 2 ? el.points : [[0, 0], [120, 0]];
-      const lastPt = pts[pts.length - 1];
-      ex = (typeof el.x === "number" ? el.x : 0) + (lastPt[0] || 120);
-      ey = (typeof el.y === "number" ? el.y : 0) + (lastPt[1] || 0);
-      [sx, sy] = getEdgePointToward(startEl, ex, ey, BINDING_GAP);
+    const existingPts = Array.isArray(el.points) ? el.points : [];
+
+    if (existingPts.length >= 3 && (startEl || endEl)) {
+      // Preserve intermediate detour waypoints while snapping start & end to shape edges
+      const absPts: Array<[number, number]> = existingPts.map((pt: [number, number]) => [
+        (typeof el.x === "number" ? el.x : 0) + (pt[0] || 0),
+        (typeof el.y === "number" ? el.y : 0) + (pt[1] || 0),
+      ]);
+      if (startEl) {
+        absPts[0] = getEdgePointToward(startEl, absPts[1][0], absPts[1][1], BINDING_GAP);
+      }
+      if (endEl) {
+        const prev = absPts[absPts.length - 2];
+        absPts[absPts.length - 1] = getEdgePointToward(endEl, prev[0], prev[1], BINDING_GAP);
+      }
+      sx = absPts[0][0];
+      sy = absPts[0][1];
+      finalPoints = absPts.map(([px, py]) => [Math.round(px - sx), Math.round(py - sy)]);
+      const midIdx = Math.floor(absPts.length / 2);
+      midX = (absPts[midIdx - 1][0] + absPts[midIdx][0]) / 2;
+      midY = (absPts[midIdx - 1][1] + absPts[midIdx][1]) / 2;
     } else {
-      sx = typeof el.x === "number" ? el.x : 0;
-      sy = typeof el.y === "number" ? el.y : 0;
-      [ex, ey] = getEdgePointToward(endEl, sx, sy, BINDING_GAP);
+      let ex: number;
+      let ey: number;
+
+      if (startEl && endEl) {
+        const [scx, scy] = getCenter(startEl);
+        const [ecx, ecy] = getCenter(endEl);
+        [sx, sy] = getEdgePointToward(startEl, ecx, ecy, BINDING_GAP);
+        [ex, ey] = getEdgePointToward(endEl, scx, scy, BINDING_GAP);
+      } else if (startEl) {
+        const pts = existingPts.length >= 2 ? existingPts : [[0, 0], [120, 0]];
+        const lastPt = pts[pts.length - 1];
+        ex = (typeof el.x === "number" ? el.x : 0) + (lastPt[0] || 120);
+        ey = (typeof el.y === "number" ? el.y : 0) + (lastPt[1] || 0);
+        [sx, sy] = getEdgePointToward(startEl, ex, ey, BINDING_GAP);
+      } else {
+        sx = typeof el.x === "number" ? el.x : 0;
+        sy = typeof el.y === "number" ? el.y : 0;
+        [ex, ey] = getEdgePointToward(endEl, sx, sy, BINDING_GAP);
+      }
+
+      const dx = Math.round(ex - sx);
+      const dy = Math.round(ey - sy);
+
+      // Check if this straight 2-point bound arrow cuts through any non-zone obstacle shape
+      const obstacles =
+        startEl && endEl
+          ? cloned.filter((candidate) => {
+              if (
+                candidate.id === startEl.id ||
+                candidate.id === endEl.id ||
+                candidate.isDeleted
+              ) {
+                return false;
+              }
+              if (
+                candidate.type !== "rectangle" &&
+                candidate.type !== "ellipse" &&
+                candidate.type !== "diamond"
+              ) {
+                return false;
+              }
+              // Ignore large dashed background zones
+              if (
+                candidate.strokeStyle === "dashed" &&
+                (candidate.width || 0) * (candidate.height || 0) > 45_000
+              ) {
+                return false;
+              }
+              return segmentHitsBox(sx, sy, ex, ey, candidate, 4);
+            })
+          : [];
+
+      if (obstacles.length > 0 && startEl && endEl) {
+        const [scx, scy] = getCenter(startEl);
+        const [ecx, ecy] = getCenter(endEl);
+        const sameRow = Math.abs(scy - ecy) < Math.max(startEl.height || 70, endEl.height || 70);
+        const pad = 28;
+        if (sameRow) {
+          // Route cleanly below (or above) the row of obstacles
+          const maxObsBottom = Math.max(
+            startEl.y + (startEl.height || 70),
+            endEl.y + (endEl.height || 70),
+            ...obstacles.map((o) => (o.y || 0) + (o.height || 70)),
+          );
+          const gutterY = Math.round(maxObsBottom + pad);
+          const p0: [number, number] = [Math.round(scx), Math.round(startEl.y + (startEl.height || 70) + BINDING_GAP)];
+          const p1: [number, number] = [Math.round(scx), gutterY];
+          const p2: [number, number] = [Math.round(ecx), gutterY];
+          const p3: [number, number] = [Math.round(ecx), Math.round(endEl.y + (endEl.height || 70) + BINDING_GAP)];
+          sx = p0[0];
+          sy = p0[1];
+          finalPoints = [
+            [0, 0],
+            [p1[0] - sx, p1[1] - sy],
+            [p2[0] - sx, p2[1] - sy],
+            [p3[0] - sx, p3[1] - sy],
+          ];
+          midX = (p1[0] + p2[0]) / 2;
+          midY = gutterY;
+        } else {
+          // Route via the cleaner outer side (left or right of obstacles)
+          const minObsLeft = Math.min(...obstacles.map((o) => o.x || 0));
+          const maxObsRight = Math.max(...obstacles.map((o) => (o.x || 0) + (o.width || 180)));
+          const midCenterX = (scx + ecx) / 2;
+          const goLeft = Math.abs(midCenterX - minObsLeft) <= Math.abs(maxObsRight - midCenterX);
+          const gutterX = Math.round(goLeft ? minObsLeft - pad : maxObsRight + pad);
+          const p0: [number, number] = [
+            Math.round(goLeft ? startEl.x - BINDING_GAP : startEl.x + (startEl.width || 180) + BINDING_GAP),
+            Math.round(scy),
+          ];
+          const p1: [number, number] = [gutterX, Math.round(scy)];
+          const p2: [number, number] = [gutterX, Math.round(ecy)];
+          const p3: [number, number] = [
+            Math.round(goLeft ? endEl.x - BINDING_GAP : endEl.x + (endEl.width || 180) + BINDING_GAP),
+            Math.round(ecy),
+          ];
+          sx = p0[0];
+          sy = p0[1];
+          finalPoints = [
+            [0, 0],
+            [p1[0] - sx, p1[1] - sy],
+            [p2[0] - sx, p2[1] - sy],
+            [p3[0] - sx, p3[1] - sy],
+          ];
+          midX = gutterX;
+          midY = (p1[1] + p2[1]) / 2;
+        }
+      } else {
+        finalPoints = [
+          [0, 0],
+          [dx, dy],
+        ];
+        midX = sx + dx / 2;
+        midY = sy + dy / 2;
+      }
     }
 
-    const dx = Math.round(ex - sx);
-    const dy = Math.round(ey - sy);
-
+    const xs = finalPoints.map((p) => p[0]);
+    const ys = finalPoints.map((p) => p[1]);
     el.x = sx;
     el.y = sy;
-    el.points = [
-      [0, 0],
-      [dx, dy],
-    ];
-    el.width = Math.abs(dx);
-    el.height = Math.abs(dy);
+    el.points = finalPoints;
+    el.width = Math.max(...xs) - Math.min(...xs);
+    el.height = Math.max(...ys) - Math.min(...ys);
 
     // Keep bound label text centered on the arrow midpoint
     for (const child of cloned) {
       if (child.type === "text" && child.containerId === el.id) {
         const lw = typeof child.width === "number" ? child.width : 0;
         const lh = typeof child.height === "number" ? child.height : 0;
-        child.x = Math.round(sx + dx / 2 - lw / 2);
-        child.y = Math.round(sy + dy / 2 - lh / 2);
+        child.x = Math.round(midX - lw / 2);
+        child.y = Math.round(midY - lh / 2);
       }
     }
   }
@@ -337,11 +499,36 @@ export const applyAgentCanvasOps = async (
       );
       currentElements = [...backElements, ...kept, ...frontElements];
       appliedCount += op.elements.length;
+    } else if (op.type === "apply_excalidraw_scene") {
+      if (
+        op.files &&
+        Object.keys(op.files).length > 0 &&
+        excalidrawAPI.addFiles
+      ) {
+        excalidrawAPI.addFiles(Object.values(op.files));
+      }
+      let incoming = Array.isArray(op.elements)
+        ? (op.elements as any[]).filter((el) => el && !el.isDeleted)
+        : [];
+      if (op.mode === "replace" || currentElements.length === 0) {
+        currentElements = incoming;
+        shouldFit = true;
+      } else {
+        const offsetX = getSceneMaxX(currentElements) + 120;
+        const offsetY = getSceneMinY(currentElements);
+        incoming = incoming.map((el: any) => ({
+          ...el,
+          x: (el.x || 0) + offsetX,
+          y: (el.y || 0) + offsetY,
+        }));
+        currentElements = [...currentElements, ...incoming];
+      }
+      appliedCount += incoming.length;
     } else if (op.type === "render_mermaid") {
       const { parseMermaidToExcalidraw } = await import(
         "@excalidraw/mermaid-to-excalidraw"
       );
-      const { elements: mermaidSkeletons } = await parseMermaidToExcalidraw(
+      const { elements: mermaidSkeletons, files } = await parseMermaidToExcalidraw(
         op.mermaidCode,
         {
           themeVariables: {
@@ -349,6 +536,9 @@ export const applyAgentCanvasOps = async (
           },
         },
       );
+      if (files && Object.keys(files).length > 0 && excalidrawAPI.addFiles) {
+        excalidrawAPI.addFiles(Object.values(files));
+      }
       let converted = convertToExcalidrawElements(mermaidSkeletons as any);
       if (op.mode === "replace" || currentElements.length === 0) {
         currentElements = converted;

@@ -448,6 +448,7 @@ const ExcalidrawEditor: React.FC = () => {
         onClose={() => setIsAiOpen(false)}
         excalidrawAPIRef={excalidrawAPI}
         canEdit={canEdit}
+        drawingId={id}
         drawingName={drawingName}
         onRenameDrawing={handleAgentRenameDrawing}
       />

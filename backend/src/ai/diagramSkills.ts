@@ -34,54 +34,27 @@ Choose the right shape for each semantic role:
   {
     name: "Skill: Architecture Archetypes & Layout Playbook",
     order: 2,
-    text: `## Match Diagram Type to the Best Tool & Layout
+    text: `## Match Diagram Type to the Best Official @excalidraw/cli Tool
 
-1. **Layered System Architecture (Web / SaaS / Microservices / Full-Stack)**
-   - Tool: \`upsert_elements\` + \`group_or_frame(style: "zone")\`
-   - Layout: **Top-to-Bottom Tiers (\`TB\`)**
-     - Row 1 (y ~ 120): Clients / Users (Blue)
-     - Row 2 (y ~ 290): Edge / API Gateway / Auth (Purple)
-     - Row 3 (y ~ 460): Core Business Services side-by-side (Green)
-     - Row 4 (y ~ 650): Cache / MQ / Databases / Object Storage (Amber)
-   - Wrap each horizontal tier (or logical domain) with \`group_or_frame\` AFTER placing nodes. Keep 70-90px horizontal gaps and 100-130px vertical tier gaps.
+1. **Layered System Architecture / Microservices / Multi-Agent / Cloud Topology / Data Pipeline**
+   - Tool: **ALWAYS prefer \`create_diagram\`** (powered by official \`@excalidraw/cli diagram\`)!
+   - Pass semantic \`groups\`, \`nodes\` (with \`kind\`: \`client\`, \`service\`, \`database\`, \`queue\`, \`external\`, \`decision\`, \`terminal\`, \`note\`), and \`edges\`.
+   - Use \`direction: "DOWN"\` for layered architectures and \`direction: "RIGHT"\` for pipelines/workflows.
+   - Official CLI automatically lays out elbow arrows, real font sizing, semantic colors, and runs layout check!
 
-2. **Data Pipeline / ETL / CI-CD / AI Agent Workflow**
-   - Tool: \`upsert_elements\` + \`auto_layout(direction: "LR")\`
-   - Layout: **Left-to-Right Flow (\`LR\`)**
-     - Left: Sources / Triggers → Middle: Processing / Transform / LLM / Validation stages → Right: Sinks / Outputs / Observability.
-     - Use \`diamond\` for quality gates or conditional branches; dashed arrows for retry/feedback loops.
+2. **ER Diagrams / Sequence Diagrams / Class Diagrams / State Machines / Mind Maps / Gantt / Timelines**
+   - Tool: **ALWAYS prefer \`render_mermaid\`** (powered by official \`@excalidraw/cli mermaid\` v3.6)!
+   - All of these (\`erDiagram\`, \`sequenceDiagram\`, \`classDiagram\`, \`stateDiagram-v2\`, \`mindmap\`, \`gantt\`, \`timeline\`, \`flowchart\`) convert into **100% native editable Excalidraw vector shapes** with real font metrics and built-in layout checking!
 
-3. **Cloud / Kubernetes / VPC Deployment Topology**
-   - Tool: \`upsert_elements\` + nested/parallel \`group_or_frame(style: "zone")\`
-   - Layout: **Zoned Cluster Topology**
-     - Left column: External Users / CDN / DNS.
-     - Center large cluster zones: Ingress/LB zone → App Pods/Services zone → Stateful Data zone.
-     - Right column: External SaaS / 3rd-Party APIs (Rose).
-
-4. **Sequence Diagram (API Handshake / OAuth / Payment / RPC)**
-   - Tool: **Prefer \`render_mermaid\` (\`sequenceDiagram\`)**
-   - Reason: Mermaid automatically renders lifelines, activation bars, numbered messages, and \`alt\`/\`opt\`/\`loop\` blocks far cleaner than manual coordinates.
-
-5. **Database ER Diagram / Class Diagram / State Machine**
-   - Tool: **Prefer \`render_mermaid\` (\`erDiagram\`, \`classDiagram\`, or \`stateDiagram-v2\`)**
-   - Reason: Clean automatic cardinalities, entity attributes, and state transitions.
-
-6. **Business Process / Swimlane Flowchart**
-   - Simple flowchart: \`render_mermaid\` (\`flowchart TD\` or \`LR\`) OR \`upsert_elements\` + \`diamond\` branches + \`auto_layout(direction: "TB")\`.
-   - Cross-team swimlane: \`upsert_elements\` arranged in vertical columns (one vertical \`zone\` per role/department), flowing top-to-bottom across columns.
-
-7. **Capability Map / Module Panorama / Comparison Matrix**
-   - Tool: \`upsert_elements\` + \`auto_layout(direction: "grid")\` + \`group_or_frame\`
-   - Layout: **Uniform Grid** with consistent card widths (e.g. 200x76) grouped by capability domain.`,
+3. **Incremental Edits / Refinements on an Existing Canvas**
+   - Tool: \`read_selected_elements\` / \`get_canvas_summary\` → \`upsert_elements\` / \`delete_elements\` / \`auto_layout\` / \`group_or_frame\` → \`check_layout\`.`,
   },
   {
     name: "Skill: Diagram Execution Checklist",
     order: 3,
     text: `## Standard Execution Order
-1. **Title first**: When the user describes a new diagram/architecture, call \`rename_drawing\` with a concise matching title AND (for native diagrams) include a top title \`text\` element (\`fontSize: 26\`).
-2. **Build nodes & arrows cleanly**: Always specify exact \`startId\` and \`endId\` on arrows (the canvas engine automatically snaps arrows to shape edges).
-3. **Order of operations for native diagrams**: \`upsert_elements\` (nodes + arrows) → optional \`auto_layout\` → \`group_or_frame\` (wrap zones AFTER final node positions) → \`check_layout\` (fix any overlaps or text overflows).
-4. **Mermaid diagrams**: After \`render_mermaid\`, do NOT call \`check_layout\` or \`get_canvas_summary\`; reply concisely right away.
-5. **Keep it scannable**: Prefer 6-16 well-grouped nodes over a cluttered wall of 30+ boxes. Keep labels concise (1-2 lines, <= 24 chars per line).`,
+1. **Be fast & decisive**: Keep internal reasoning very brief. For ANY new diagram, call \`rename_drawing\` + \`create_diagram\` (for architecture/pipelines) or \`render_mermaid\` (for ER/sequence/class/state/mindmap/gantt) directly — do NOT hand-calculate pixel coordinates with \`upsert_elements\`!
+2. **Built-in official check**: Both \`create_diagram\` and \`render_mermaid\` already return \`layoutIssues\` from the official Excalidraw layout checker. If \`layoutIssues\` is empty, reply concisely right away without extra redundant checks!
+3. **Keep it scannable**: Prefer 6-18 well-grouped nodes over a cluttered wall of 30+ boxes. Keep labels concise (<= 20 chars per line).`,
   },
 ];

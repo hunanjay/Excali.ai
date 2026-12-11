@@ -5,6 +5,7 @@ export interface BrowserAiConfig {
   apiKey: string;
   model: string;
   storageMode: AiStorageMode;
+  thinking?: boolean;
 }
 
 const STORAGE_KEY = "excaliai_llm_config_v1";
@@ -14,6 +15,7 @@ export const DEFAULT_AI_CONFIG: BrowserAiConfig = {
   apiKey: "",
   model: "gpt-4o",
   storageMode: "session",
+  thinking: false,
 };
 
 export const AI_PROVIDER_PRESETS: Array<{
@@ -69,6 +71,7 @@ export const loadAiConfig = (): BrowserAiConfig => {
             ? fromSession.model
             : DEFAULT_AI_CONFIG.model,
         storageMode: "session",
+        thinking: fromSession.thinking === true,
       };
     }
 
@@ -85,6 +88,7 @@ export const loadAiConfig = (): BrowserAiConfig => {
             ? fromLocal.model
             : DEFAULT_AI_CONFIG.model,
         storageMode: "local",
+        thinking: fromLocal.thinking === true,
       };
     }
   } catch {
@@ -100,6 +104,7 @@ export const saveAiConfig = (config: BrowserAiConfig): void => {
     apiKey: config.apiKey,
     model: config.model.trim(),
     storageMode: config.storageMode,
+    thinking: config.thinking === true,
   });
 
   try {

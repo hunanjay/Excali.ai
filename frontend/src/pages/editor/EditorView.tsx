@@ -254,15 +254,14 @@ export const EditorView: React.FC<EditorViewProps> = ({
             type="button"
             onClick={onToggleAi}
             className={clsx(
-              "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors border",
               isAiOpen
-                ? "bg-indigo-600 text-white border-indigo-600"
-                : "bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60",
+                ? "ui-button-primary !px-3 !py-1.5 !text-xs"
+                : "ui-button-secondary !px-3 !py-1.5 !text-xs",
             )}
-            title="AI Agent"
+            title="Excali.ai Agent"
           >
-            <Sparkles size={15} />
-            <span>AI Agent</span>
+            <Sparkles size={14} />
+            <span>AI 助手</span>
           </button>
         ) : null}
         {canEdit && id ? (

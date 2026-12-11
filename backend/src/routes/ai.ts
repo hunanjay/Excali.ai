@@ -1,6 +1,7 @@
 import type express from "express";
 import { z } from "zod";
 import {
+  loadAiSessionMessages,
   runAiAgentLoop,
   testOpenAiConnection,
   type AgentStreamEvent,
@@ -17,6 +18,7 @@ const aiConfigSchema = z.object({
     ),
   apiKey: z.string().optional().default(""),
   model: z.string().trim().min(1, "Model name is required"),
+  thinking: z.boolean().optional().default(false),
 });
 
 const aiChatRequestSchema = z.object({
@@ -78,6 +80,16 @@ export const registerAiRoutes = (
   app: express.Express,
   { requireAuth, asyncHandler }: RegisterAiRoutesDeps,
 ) => {
+  app.get(
+    "/ai/sessions/:sessionId",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const sessionId = String(req.params.sessionId || "");
+      const data = loadAiSessionMessages(sessionId);
+      return res.json(data);
+    }),
+  );
+
   app.post(
     "/ai/test-connection",
     requireAuth,

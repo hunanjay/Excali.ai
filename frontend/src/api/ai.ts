@@ -33,11 +33,44 @@ export interface AgentElementSpec {
   zOrder?: "back" | "front";
 }
 
+export interface DiagramGroupSpec {
+  id: string;
+  label: string;
+}
+
+export interface DiagramNodeSpec {
+  id: string;
+  label: string;
+  kind?:
+    | "client"
+    | "gateway"
+    | "service"
+    | "database"
+    | "queue"
+    | "external"
+    | "decision"
+    | "note";
+  group?: string;
+}
+
+export interface DiagramEdgeSpec {
+  from: string;
+  to: string;
+  label?: string;
+  style?: "solid" | "dashed";
+}
+
 export type CanvasOp =
   | { type: "upsert_elements"; elements: AgentElementSpec[] }
   | { type: "delete_elements"; ids: string[] }
   | { type: "clear_canvas" }
   | { type: "render_mermaid"; mermaidCode: string; mode: "replace" | "append" }
+  | {
+      type: "apply_excalidraw_scene";
+      elements: unknown[];
+      files?: Record<string, unknown>;
+      mode: "replace" | "append";
+    }
   | { type: "rename_drawing"; name: string };
 
 export type AgentStreamEvent =
@@ -56,6 +89,7 @@ export interface AiRequestConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  thinking?: boolean;
 }
 
 const getAuthHeaders = async (): Promise<Record<string, string>> => {
@@ -70,6 +104,39 @@ const getAuthHeaders = async (): Promise<Record<string, string>> => {
     headers[csrf.name] = csrf.token;
   }
   return headers;
+};
+
+export interface LoadedAiSessionMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  thinking?: string;
+  tools?: Array<{
+    id: string;
+    name: string;
+    summary: string;
+    status: "ok" | "warn";
+  }>;
+}
+
+export const fetchAiSession = async (
+  sessionId: string,
+): Promise<{
+  sessionId: string;
+  title?: string;
+  messages: LoadedAiSessionMessage[];
+}> => {
+  const response = await fetch(
+    `${API_URL}/ai/sessions/${encodeURIComponent(sessionId)}`,
+    {
+      method: "GET",
+      credentials: "include",
+    },
+  );
+  if (!response.ok) {
+    return { sessionId, messages: [] };
+  }
+  return response.json();
 };
 
 export const testAiConnection = async (

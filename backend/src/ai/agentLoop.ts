@@ -18,16 +18,43 @@ import {
 import { checkCanvasLayout, type AgentElementSpec } from "./layoutCheck";
 import { computeAutoLayout, computeGroupOrFrame } from "./layoutTools";
 import { DIAGRAM_SKILL_SECTIONS } from "./diagramSkills";
+import {
+  runExcalidrawCheck,
+  runExcalidrawDiagram,
+  runExcalidrawMermaid,
+  runExcalidrawRenderPng,
+  type OfficialDiagramSpec,
+} from "./excalidrawCli";
 
 export interface AiRequestConfig {
   baseUrl: string;
   apiKey?: string;
   model: string;
+  thinking?: boolean;
 }
 
 export interface ChatHistoryMessage {
   role: "user" | "assistant";
   content: string;
+}
+
+export interface DiagramGroupSpec {
+  id: string;
+  label: string;
+}
+
+export interface DiagramNodeSpec {
+  id: string;
+  label: string;
+  kind?: "client" | "gateway" | "service" | "database" | "queue" | "external" | "decision" | "note";
+  group?: string;
+}
+
+export interface DiagramEdgeSpec {
+  from: string;
+  to: string;
+  label?: string;
+  style?: "solid" | "dashed";
 }
 
 export type CanvasOp =
@@ -45,6 +72,12 @@ export type CanvasOp =
   | {
       type: "render_mermaid";
       mermaidCode: string;
+      mode: "replace" | "append";
+    }
+  | {
+      type: "apply_excalidraw_scene";
+      elements: unknown[];
+      files?: Record<string, unknown>;
       mode: "replace" | "append";
     }
   | {
@@ -68,17 +101,18 @@ const MAX_AGENT_TURNS = 8;
 
 const SYSTEM_PROMPT = `You are Excali.ai, an expert diagramming and visual architecture AI assistant embedded inside an Excalidraw whiteboard, powered by OpenHarness.
 
-You have 10 built-in canvas tools (plus any connected external MCP or Subagent tools):
-1. \`get_canvas_summary\`: Inspect all elements currently on the canvas (ids, types, positions, sizes, labels, connections).
-2. \`read_selected_elements\`: Inspect ONLY the elements the user currently has selected on the canvas. Call this first when the user refers to "选中的", "这部分", or their selection.
-3. \`upsert_elements\`: Create or update native Excalidraw elements (rectangle, ellipse, diamond, text, arrow, line, frame).
-4. \`delete_elements\`: Delete specific elements by ID, or clear the entire canvas (\`clearAll: true\`).
-5. \`render_mermaid\`: Convert Mermaid syntax (flowchart, sequenceDiagram, classDiagram, erDiagram, stateDiagram-v2) into editable Excalidraw shapes.
-6. \`auto_layout\`: Automatically compute clean layered (TB / LR) or grid coordinates with even spacing for all nodes or a subset of element IDs.
-7. \`group_or_frame\`: Wrap a list of element IDs inside a padded titled background zone (\`style: "zone"\`) or Excalidraw frame (\`style: "frame"\`).
-8. \`check_layout\`: Geometrically validate the working canvas for overlapping shapes, text overflow, invalid dimensions, or broken arrow bindings.
-9. \`inspect_viewport\`: Capture a live PNG screenshot of the rendered canvas from the user's browser and run a visual critique.
-10. \`rename_drawing\`: Rename the current drawing title. Whenever the user describes a new diagram, architecture, or workflow to generate (and the current drawing title is generic/untitled or does not match the described diagram), ALWAYS call \`rename_drawing\` proactively in the same turn to give the canvas a concise, descriptive title matching the diagram.
+You have 11 built-in canvas tools (plus any connected external MCP or Subagent tools):
+1. \`create_diagram\`: **PREFERRED tool for building new architecture diagrams, multi-tier systems, pipelines, and topologies.** Pass semantic \`groups\`, \`nodes\` (with \`kind\`), and \`edges\` — the Dagre layout engine automatically computes zero-overlap positions, obstacle-avoiding arrows, and semantic colors! No manual x/y coordinates needed.
+2. \`render_mermaid\`: Convert Mermaid syntax (sequenceDiagram, erDiagram, classDiagram, stateDiagram-v2) into editable Excalidraw shapes.
+3. \`get_canvas_summary\`: Inspect all elements currently on the canvas (ids, types, positions, sizes, labels, connections).
+4. \`read_selected_elements\`: Inspect ONLY the elements the user currently has selected on the canvas. Call this first when the user refers to "选中的", "这部分", or their selection.
+5. \`upsert_elements\`: Create or incrementally update individual native Excalidraw elements (best for targeted edits on an existing canvas, adding annotations, or tweaking specific nodes).
+6. \`delete_elements\`: Delete specific elements by ID, or clear the entire canvas (\`clearAll: true\`).
+7. \`auto_layout\`: Automatically compute clean layered (TB / LR) or grid coordinates with even spacing for existing native elements.
+8. \`group_or_frame\`: Wrap a list of existing element IDs inside a padded titled background zone (\`style: "zone"\`) or Excalidraw frame (\`style: "frame"\`).
+9. \`check_layout\`: Geometrically validate manually placed native elements for overlaps, arrows cutting through shapes, label overlaps, or broken bindings.
+10. \`inspect_viewport\`: Capture a live PNG screenshot of the rendered canvas from the user's browser and run a visual critique.
+11. \`rename_drawing\`: Rename the current drawing title. Whenever the user describes a new diagram, architecture, or workflow to generate (and the current drawing title is generic/untitled or does not match the described diagram), ALWAYS call \`rename_drawing\` proactively in the same turn.
 
 Respond concisely in the same language as the user (Chinese if the user writes in Chinese).`;
 
@@ -319,6 +353,8 @@ const summarizeToolStart = (name: string): string => {
       return "删除画布元素";
     case "render_mermaid":
       return "转换 Mermaid 图表";
+    case "create_diagram":
+      return "使用 Dagre 引擎自动布局并渲染架构图";
     case "auto_layout":
       return "自动排版节点";
     case "group_or_frame":
@@ -364,6 +400,157 @@ const withTimeout = async <T>(
   }
 };
 
+export interface LoadedSessionMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  thinking?: string;
+  tools?: Array<{
+    id: string;
+    name: string;
+    summary: string;
+    status: "ok" | "warn";
+  }>;
+}
+
+export const loadAiSessionMessages = (
+  rawSessionId: string,
+): { sessionId: string; title?: string; messages: LoadedSessionMessage[] } => {
+  const safeId = rawSessionId
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 64);
+  if (!safeId) {
+    return { sessionId: "", messages: [] };
+  }
+
+  const snapshot = getSharedSessionPersistence().load(safeId);
+  if (!snapshot || !Array.isArray(snapshot.messages)) {
+    return { sessionId: safeId, messages: [] };
+  }
+
+  // Index tool results by toolUseId so we can show completed tool summaries.
+  const toolResults = new Map<string, { output: string; isError: boolean }>();
+  for (const msg of snapshot.messages) {
+    for (const block of msg.content) {
+      if (block.type === "tool_result") {
+        toolResults.set(block.toolUseId, {
+          output: block.content,
+          isError: Boolean(block.isError),
+        });
+      }
+    }
+  }
+
+  const uiMessages: LoadedSessionMessage[] = [];
+  let pendingTools: NonNullable<LoadedSessionMessage["tools"]> = [];
+  let pendingThinking = "";
+
+  for (let i = 0; i < snapshot.messages.length; i++) {
+    const msg = snapshot.messages[i];
+    if (msg.role === "user") {
+      const text = msg.content
+        .filter((b): b is { type: "text"; text: string } => b.type === "text")
+        .map((b) => b.text)
+        .join("\n")
+        .trim();
+      if (text) {
+        // Flush any dangling assistant tool turn before a new user turn
+        if (pendingTools.length > 0 || pendingThinking) {
+          uiMessages.push({
+            id: `hist-a-${i}-flush`,
+            role: "assistant",
+            content: "",
+            thinking: pendingThinking || undefined,
+            tools: pendingTools.length > 0 ? pendingTools : undefined,
+          });
+          pendingTools = [];
+          pendingThinking = "";
+        }
+        uiMessages.push({
+          id: `hist-u-${i}`,
+          role: "user",
+          content: text,
+        });
+      }
+    } else if (msg.role === "assistant") {
+      const thinkingText = msg.content
+        .filter(
+          (b): b is { type: "thinking"; thinking: string } =>
+            b.type === "thinking",
+        )
+        .map((b) => b.thinking)
+        .join("")
+        .trim();
+      if (thinkingText) {
+        pendingThinking = pendingThinking
+          ? `${pendingThinking}\n${thinkingText}`
+          : thinkingText;
+      }
+
+      for (const block of msg.content) {
+        if (block.type === "tool_use") {
+          const res = toolResults.get(block.id);
+          pendingTools.push({
+            id: block.id,
+            name: block.name,
+            summary: res
+              ? summarizeToolResult(block.name, res.output, res.isError)
+              : summarizeToolStart(block.name),
+            status: res?.isError ? "warn" : "ok",
+          });
+        }
+      }
+
+      const text = msg.content
+        .filter((b): b is { type: "text"; text: string } => b.type === "text")
+        .map((b) => b.text)
+        .join("")
+        .trim();
+
+      const hasToolUse = msg.content.some((b) => b.type === "tool_use");
+      if (text || !hasToolUse) {
+        uiMessages.push({
+          id: `hist-a-${i}`,
+          role: "assistant",
+          content: text,
+          thinking: pendingThinking || undefined,
+          tools: pendingTools.length > 0 ? pendingTools : undefined,
+        });
+        pendingTools = [];
+        pendingThinking = "";
+      }
+    }
+  }
+
+  if (pendingTools.length > 0 || pendingThinking) {
+    uiMessages.push({
+      id: `hist-a-tail`,
+      role: "assistant",
+      content: "",
+      thinking: pendingThinking || undefined,
+      tools: pendingTools.length > 0 ? pendingTools : undefined,
+    });
+  }
+
+  return {
+    sessionId: safeId,
+    title: snapshot.title,
+    messages: uiMessages,
+  };
+};
+
+const inferVendorFromBaseUrl = (
+  baseUrl: string,
+): "openai" | "deepseek" | "volcengine" | "qwen" | undefined => {
+  const lower = baseUrl.toLowerCase();
+  if (lower.includes("deepseek.com")) return "deepseek";
+  if (lower.includes("api.openai.com")) return "openai";
+  if (lower.includes("dashscope.aliyuncs.com")) return "qwen";
+  if (lower.includes("volces.com")) return "volcengine";
+  return undefined;
+};
+
 export const runAiAgentLoop = async ({
   config,
   history,
@@ -386,17 +573,22 @@ export const runAiAgentLoop = async ({
   signal?: AbortSignal;
 }): Promise<void> => {
   const workingCanvas = normalizeIncomingCanvasElements(canvasElements);
+  let rawSceneElements: unknown[] = [...canvasElements];
   const selectedIdSet = new Set(selectedElementIds);
   let currentDrawingName = drawingName?.trim() || "";
-  let hasClientRenderedMermaid = false;
   const baseUrl = normalizeOpenAiBaseUrl(config.baseUrl);
   const apiKey = config.apiKey?.trim() || "not-needed";
+  const vendor = inferVendorFromBaseUrl(baseUrl);
+  const thinkingEnabled = config.thinking === true;
 
   const provider = new OpenAICompatibleProvider({
+    vendor,
     baseUrl,
     apiKey,
     model: config.model,
     temperature: 0.2,
+    thinking: thinkingEnabled,
+    maxTokens: thinkingEnabled ? 8_192 : 4_096,
   });
 
   const tools = new ToolRegistry({
@@ -413,15 +605,6 @@ export const runAiAgentLoop = async ({
     inputSchema: { type: "object", properties: {} },
     run: () => {
       const items = Array.from(workingCanvas.values());
-      if (items.length === 0 && hasClientRenderedMermaid) {
-        return {
-          content: JSON.stringify({
-            summary: "画布已渲染 Mermaid 图表（客户端生成）",
-            mermaidRenderedOnClient: true,
-            note: "A Mermaid diagram was rendered directly on the client canvas during this turn. The canvas is NOT empty. Do not retry rendering; finish and respond to the user.",
-          }),
-        };
-      }
       return {
         content: JSON.stringify({
           summary: `已读取 ${items.length} 个画布元素`,
@@ -586,20 +769,23 @@ export const runAiAgentLoop = async ({
     },
   });
 
-  // 5. render_mermaid (serial write)
+  // 5. render_mermaid (powered by official @excalidraw/cli mermaid)
   tools.register({
     name: "render_mermaid",
     description:
-      "Convert a Mermaid diagram (flowchart, sequenceDiagram, classDiagram, erDiagram, stateDiagram-v2) into editable Excalidraw elements on the canvas.",
+      "Convert Mermaid syntax (flowchart, sequenceDiagram, classDiagram, erDiagram, stateDiagram-v2, mindmap, gantt, quadrantChart, timeline) into 100% editable Excalidraw elements using the official @excalidraw/cli engine with real font metrics and automatic layout check.",
+    timeoutMs: 40_000,
     inputSchema: {
       type: "object",
       properties: {
         mermaidCode: { type: "string" },
+        title: { type: "string" },
+        style: { type: "string", enum: ["excalidraw", "clean"] },
         mode: { type: "string", enum: ["replace", "append"] },
       },
       required: ["mermaidCode"],
     },
-    run: (args) => {
+    run: async (args, ctx) => {
       const mermaidCode =
         typeof args.mermaidCode === "string"
           ? args.mermaidCode
@@ -613,22 +799,256 @@ export const runAiAgentLoop = async ({
       const mode: "replace" | "append" =
         args.mode === "replace" || args.mode === "append"
           ? args.mode
-          : workingCanvas.size === 0
+          : rawSceneElements.length === 0
             ? "replace"
             : "append";
-      if (mode === "replace") workingCanvas.clear();
-      hasClientRenderedMermaid = true;
+      const title =
+        typeof args.title === "string" && args.title.trim() ? args.title.trim() : undefined;
+      const style = args.style === "clean" ? "clean" : "excalidraw";
+
+      const cliRes = await runExcalidrawMermaid(
+        mermaidCode,
+        { title, style },
+        ctx.signal,
+      );
+
+      if (mode === "replace") {
+        rawSceneElements = [...cliRes.elements];
+        workingCanvas.clear();
+      } else {
+        rawSceneElements = [...rawSceneElements, ...cliRes.elements];
+      }
+      for (const [k, v] of normalizeIncomingCanvasElements(cliRes.elements)) {
+        workingCanvas.set(k, v);
+      }
+
       emit({
         type: "canvas_ops",
-        ops: [{ type: "render_mermaid", mermaidCode, mode }],
+        ops: [
+          {
+            type: "apply_excalidraw_scene",
+            elements: cliRes.elements,
+            files: cliRes.files,
+            mode,
+          },
+        ],
       });
+
       return {
         content: JSON.stringify({
           ok: true,
-          summary: `已发送 Mermaid 到画布（${mode === "replace" ? "替换" : "追加"}）`,
-          mode,
-          renderedOnClient: true,
-          note: "Mermaid diagram is now rendered on the user's canvas. Do NOT call check_layout or get_canvas_summary after render_mermaid; you can reply to the user now.",
+          summary: `官方 CLI 已生成 ${cliRes.elements.length} 个可编辑元素（${cliRes.layoutIssues.length} 个布局提示）`,
+          elementCount: cliRes.elements.length,
+          layoutIssues: cliRes.layoutIssues,
+        }),
+      };
+    },
+  });
+
+  // 5b. create_diagram (powered by official @excalidraw/cli diagram)
+  tools.register({
+    name: "create_diagram",
+    description:
+      "Build a clean, automatically laid-out architecture diagram from semantic groups, nodes, and edges using the official @excalidraw/cli diagram engine (elbow arrows, semantic colors, real font sizing, and built-in layout check).",
+    timeoutMs: 40_000,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Optional diagram title." },
+        direction: {
+          type: "string",
+          enum: ["DOWN", "RIGHT", "TB", "LR"],
+          description: "DOWN/TB = top-to-bottom layered architecture (default), RIGHT/LR = left-to-right pipeline.",
+        },
+        style: {
+          type: "string",
+          enum: ["excalidraw", "clean"],
+          description: "excalidraw (hand-drawn, default) or clean (smooth strokes).",
+        },
+        mode: {
+          type: "string",
+          enum: ["replace", "append"],
+          description: "Replace the canvas (default for new diagrams) or append beside existing elements.",
+        },
+        groups: {
+          type: "array",
+          description: "Logical tiers or domains (e.g. Frontend, API Gateway, Core Services, Data Storage).",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              label: { type: "string" },
+            },
+            required: ["id", "label"],
+          },
+        },
+        nodes: {
+          type: "array",
+          description: "Diagram nodes. Each node can belong to a group and have a semantic kind for automatic shape & coloring.",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              label: { type: "string" },
+              kind: {
+                type: "string",
+                enum: [
+                  "default",
+                  "client",
+                  "service",
+                  "database",
+                  "queue",
+                  "external",
+                  "warning",
+                  "decision",
+                  "terminal",
+                  "note",
+                ],
+              },
+              group: { type: "string", description: "Optional group id." },
+            },
+            required: ["id", "label"],
+          },
+        },
+        edges: {
+          type: "array",
+          description: "Directed connections between node IDs.",
+          items: {
+            type: "object",
+            properties: {
+              from: { type: "string" },
+              to: { type: "string" },
+              label: { type: "string" },
+              kind: {
+                type: "string",
+                enum: ["default", "success", "failure", "warning", "info"],
+              },
+            },
+            required: ["from", "to"],
+          },
+        },
+      },
+      required: ["nodes", "edges"],
+    },
+    run: async (args, ctx) => {
+      const direction: "DOWN" | "RIGHT" =
+        args.direction === "RIGHT" || args.direction === "LR" ? "RIGHT" : "DOWN";
+      const mode: "replace" | "append" =
+        args.mode === "append" ? "append" : "replace";
+      const title =
+        typeof args.title === "string" && args.title.trim().length > 0
+          ? args.title.trim()
+          : undefined;
+      const style = args.style === "clean" ? "clean" : "excalidraw";
+
+      const validKinds = new Set([
+        "default",
+        "service",
+        "database",
+        "queue",
+        "client",
+        "external",
+        "warning",
+        "decision",
+        "terminal",
+        "note",
+      ]);
+
+      const groups = Array.isArray(args.groups)
+        ? args.groups.filter(
+            (g): g is { id: string; label: string } =>
+              Boolean(g) &&
+              typeof (g as { id?: unknown }).id === "string" &&
+              typeof (g as { label?: unknown }).label === "string",
+          )
+        : [];
+      const nodes = Array.isArray(args.nodes)
+        ? args.nodes
+            .filter(
+              (n): n is Record<string, unknown> =>
+                Boolean(n) &&
+                typeof (n as { id?: unknown }).id === "string" &&
+                typeof (n as { label?: unknown }).label === "string",
+            )
+            .map((n) => ({
+              id: String(n.id),
+              label: String(n.label),
+              kind: (typeof n.kind === "string" && validKinds.has(n.kind)
+                ? n.kind
+                : n.kind === "gateway"
+                  ? "service"
+                  : "default") as OfficialDiagramSpec["nodes"][number]["kind"],
+              ...(typeof n.group === "string" ? { group: n.group } : {}),
+            }))
+        : [];
+      const edges = Array.isArray(args.edges)
+        ? args.edges
+            .filter(
+              (e): e is Record<string, unknown> =>
+                Boolean(e) &&
+                typeof (e as { from?: unknown }).from === "string" &&
+                typeof (e as { to?: unknown }).to === "string",
+            )
+            .map((e) => ({
+              from: String(e.from),
+              to: String(e.to),
+              ...(typeof e.label === "string" && e.label.trim()
+                ? { label: e.label.trim() }
+                : {}),
+              ...(typeof e.kind === "string" &&
+              ["default", "success", "failure", "warning", "info"].includes(e.kind)
+                ? { kind: e.kind as OfficialDiagramSpec["edges"][number]["kind"] }
+                : {}),
+            }))
+        : [];
+
+      if (nodes.length === 0) {
+        return {
+          content: JSON.stringify({ ok: false, error: "At least one node is required." }),
+          isError: true,
+        };
+      }
+
+      const spec: OfficialDiagramSpec = {
+        ...(title ? { title } : {}),
+        direction,
+        style,
+        ...(groups.length > 0 ? { groups } : {}),
+        nodes,
+        edges,
+      };
+
+      const cliRes = await runExcalidrawDiagram(spec, ctx.signal);
+
+      if (mode === "replace") {
+        rawSceneElements = [...cliRes.elements];
+        workingCanvas.clear();
+      } else {
+        rawSceneElements = [...rawSceneElements, ...cliRes.elements];
+      }
+      for (const [k, v] of normalizeIncomingCanvasElements(cliRes.elements)) {
+        workingCanvas.set(k, v);
+      }
+
+      emit({
+        type: "canvas_ops",
+        ops: [
+          {
+            type: "apply_excalidraw_scene",
+            elements: cliRes.elements,
+            files: cliRes.files,
+            mode,
+          },
+        ],
+      });
+
+      return {
+        content: JSON.stringify({
+          ok: true,
+          summary: `官方 CLI 已生成架构图（${cliRes.elements.length} 个原生元素，${cliRes.layoutIssues.length} 个布局提示）`,
+          elementCount: cliRes.elements.length,
+          layoutIssues: cliRes.layoutIssues,
+          warnings: cliRes.warnings,
         }),
       };
     },
@@ -751,25 +1171,34 @@ export const runAiAgentLoop = async ({
     },
   });
 
-  // 8. check_layout (parallel read-only)
+  // 8. check_layout (powered by official @excalidraw/cli check with fallback)
   tools.register({
     name: "check_layout",
     description:
-      "Check the current working canvas for overlapping shapes, text overflow, invalid dimensions, or broken arrow bindings.",
+      "Run the official @excalidraw/cli layout checker over the current canvas to detect text overflow, arrows cutting through shapes, label overlaps, arrow crossings, and aspect issues.",
     parallel: true,
+    timeoutMs: 35_000,
     inputSchema: { type: "object", properties: {} },
-    run: () => {
-      const items = Array.from(workingCanvas.values());
-      if (items.length === 0 && hasClientRenderedMermaid) {
-        return {
-          content: JSON.stringify({
-            ok: true,
-            mermaidRenderedOnClient: true,
-            summary: "Mermaid 图表由客户端自动布局渲染，无需二次几何校验",
-            note: "Mermaid diagrams are automatically laid out by Excalidraw on the client. No further layout fixes are needed; reply to the user now.",
-          }),
-        };
+    run: async (_args, ctx) => {
+      if (rawSceneElements.length > 0) {
+        try {
+          const official = await runExcalidrawCheck(rawSceneElements, ctx.signal);
+          return {
+            content: JSON.stringify({
+              ok: official.total === 0,
+              total: official.total,
+              issues: official.issues,
+              summary:
+                official.total === 0
+                  ? `官方布局检查通过（0 个问题）`
+                  : `官方布局检查发现 ${official.total} 个问题`,
+            }),
+          };
+        } catch {
+          // Fall back to lightweight geometric check if CLI check fails.
+        }
       }
+      const items = Array.from(workingCanvas.values());
       const report = checkCanvasLayout(items);
       return {
         content: JSON.stringify({
@@ -782,26 +1211,27 @@ export const runAiAgentLoop = async ({
     },
   });
 
-  // 9. inspect_viewport (serial visual check)
+  // 9. inspect_viewport (official @excalidraw/cli render or browser snapshot)
   tools.register({
     name: "inspect_viewport",
     description:
-      "Capture a rendered PNG screenshot of the live canvas from the user's browser to visually inspect spacing, overlaps, arrow routing, and readability.",
-    timeoutMs: 25_000,
+      "Render a PNG screenshot of the live canvas and run a visual critique to inspect spacing, overlaps, arrow routing, and readability.",
+    timeoutMs: 35_000,
     inputSchema: { type: "object", properties: {} },
     run: async (_args, ctx) => {
-      if (!requestSnapshot) {
-        return {
-          content: JSON.stringify({
-            ok: false,
-            summary: "当前环境不支持画布截图",
-          }),
-          isError: true,
-        };
+      let dataUrl: string | null = null;
+      if (rawSceneElements.length > 0) {
+        try {
+          dataUrl = await runExcalidrawRenderPng(rawSceneElements, {}, ctx.signal);
+        } catch {
+          // Fallback to browser snapshot below.
+        }
       }
-      const requestId = crypto.randomBytes(12).toString("hex");
-      emit({ type: "request_snapshot", requestId });
-      const dataUrl = await requestSnapshot(requestId);
+      if (!dataUrl && requestSnapshot) {
+        const requestId = crypto.randomBytes(12).toString("hex");
+        emit({ type: "request_snapshot", requestId });
+        dataUrl = await requestSnapshot(requestId);
+      }
       if (!dataUrl) {
         return {
           content: JSON.stringify({
